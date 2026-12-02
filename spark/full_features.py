@@ -52,6 +52,6 @@ full_features = full_features.withColumn(
 # Save to bigquery
 full_features.write.format('bigquery').option(
     'table', 'shopping-behavior-514902.shopping.session_features_train'
-    ).mode("errorifexists").save()
+    ).save()
 
 spark.stop()
