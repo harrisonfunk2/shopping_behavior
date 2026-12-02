@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 from google.cloud.dataproc_spark_connect import DataprocSparkSession
 from google.cloud.dataproc_v1 import Session
 from pyspark.sql import functions as F
@@ -49,5 +48,10 @@ full_features = full_features.withColumn(
     'duration_minutes',
     (F.unix_millis('end_time') - F.unix_millis('start_time')) / 60000.0
 )
+
+# Save to bigquery
+ full_features.write.format('bigquery').option(
+     'table', 'shopping-behavior-514902.shopping.session_features_train'
+     ).mode("errorifexists").save()
 
 spark.stop()
