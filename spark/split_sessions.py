@@ -26,7 +26,7 @@ session_ids = full_df.select("session_id").distinct()
 
 train_ids, val_ids = session_ids.randomSplit(
     [0.8, 0.2],
-    seed=42
+    seed=123
 )
 
 # Add labels identifying each split
