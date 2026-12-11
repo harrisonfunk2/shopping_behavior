@@ -1,6 +1,5 @@
-from google.cloud.dataproc_spark_connect import DataprocSparkSession
-from google.cloud.dataproc_v1 import Session
-from pyspark.sql import functions as F
+from pyspark.sql import SparkSession, functions as F
+from pyspark.ml import Pipeline
 from pyspark.ml.feature import VectorAssembler, StandardScaler
 from pyspark.ml.clustering import KMeans
 
@@ -8,56 +7,60 @@ PROJECT = 'shopping-behavior-514902'
 DATASET = 'shopping'
 
 spark = (
-    DataprocSparkSession.builder
-    .appName('ShoppingBehaviorSplit')
-    .dataprocSessionConfig(Session())
+    SparkSession.builder
+    .appName('ShoppingBehaviorKMeans')
     .getOrCreate()
 )
-
 
 features = (
     spark.read
     .format('bigquery')
-    .option(
-        'table',
-        f'{PROJECT}.{DATASET}.session_features_train_v2'
-    )
-    .load()
+    .load(f'{PROJECT}.{DATASET}.session_features_train_v2')
 )
 
-train_split = (
+splits = (
     spark.read
     .format('bigquery')
-    .option(
-        'table',
-        f'{PROJECT}.{DATASET}.session_splits'   
-    )
-    .load()
+    .load(f'{PROJECT}.{DATASET}.session_splits')
 )
 
-train_features = features.join(
-    train_split,
-    on='session_id',
-    how='inner'
-).filter(F.col('data_split') == 'train')
+df = features.join(splits, on='session_id', how='inner')
 
-feature_col = [
-    'total_events',
+
+count_cols = [
     'total_clicks',
     'total_carts',
-    'total_orders',
-    'unique_products',
-    'duration_minutes',
-    'repeat_interactions'
+    'unique_clicked_products',
+    'unique_carted_products'
 ]
 
-assember = VectorAssembler(
-    inputCols=feature_col,
-    outputCol='features'
+for col_name in count_cols:
+    df = df.withColumn(
+        f'log_{col_name}',
+        F.log1p(F.col(col_name))
+    )
+
+feature_cols = [
+    'log_total_clicks',
+    'log_total_carts',
+    'log_unique_clicked_products',
+    'log_unique_carted_products',
+    'click_ratio'
+]
+
+df = df.dropna(subset=feature_cols)
+
+
+train_df = df.filter(F.col('data_split') == 'train')
+val_df = df.filter(F.col('data_split') == 'validation')
+
+assembler = VectorAssembler(
+    inputCols=feature_cols,
+    outputCol='raw_features'
 )
 
-scalar = StandardScaler(
-    inputCol='features',
+scaler = StandardScaler(
+    inputCol='raw_features',
     outputCol='scaled_features',
     withMean=True,
     withStd=True
@@ -65,13 +68,33 @@ scalar = StandardScaler(
 
 kmeans = KMeans(
     k=4,
+    seed=42,
     featuresCol='scaled_features',
-    predictionCol='cluster_label',
-    seed=123
+    predictionCol='cluster_label'
 )
 
-pipeline = Pipeline(stages=[assember, scalar, kmeans])
+pipeline = Pipeline(
+    stages=[assembler, scaler, kmeans]
+)
 
-model = pipeline.fit(train_features)
+model = pipeline.fit(train_df)
 
-train_results = model.transform(train_features)
+train_results = model.transform(train_df)
+val_results = model.transform(val_df)
+
+print('Training clusters:')
+train_results.groupBy('cluster_label').count().show()
+
+print('Validation clusters:')
+val_results.groupBy('cluster_label').count().show()
+
+# cluster characteristics:
+val_results.groupBy('cluster_label').agg(
+    F.count('*').alias('sessions'),
+    F.avg('total_clicks').alias('avg_clicks'),
+    F.avg('total_carts').alias('avg_carts'),
+    F.avg('unique_clicked_products').alias('avg_unique_clicked'),
+    F.avg('has_order').alias('order_session_rate')
+).orderBy('cluster_label').show()
+
+spark.stop()
