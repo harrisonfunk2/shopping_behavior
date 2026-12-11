@@ -28,10 +28,11 @@ df = features.join(splits, on='session_id', how='inner')
 
 
 count_cols = [
-    'total_clicks',
-    'total_carts',
-    'unique_clicked_products',
-    'unique_carted_products'
+    "total_clicks",
+    "total_carts",
+    "total_orders",
+    "unique_clicked_products",
+    "unique_carted_products"
 ]
 
 for col_name in count_cols:
@@ -41,11 +42,12 @@ for col_name in count_cols:
     )
 
 feature_cols = [
-    'log_total_clicks',
-    'log_total_carts',
-    'log_unique_clicked_products',
-    'log_unique_carted_products',
-    'click_ratio'
+    "log_total_clicks",
+    "log_total_carts",
+    "log_total_orders",
+    "log_unique_clicked_products",
+    "log_unique_carted_products",
+    "click_ratio"
 ]
 
 df = df.dropna(subset=feature_cols)
@@ -53,6 +55,10 @@ df = df.dropna(subset=feature_cols)
 
 train_df = df.filter(F.col('data_split') == 'train')
 val_df = df.filter(F.col('data_split') == 'validation')
+
+# inital sample
+train_sample = train_df.sample(False, 0.01, seed=123)
+val_sample = val_df.sample(False, 0.01, seed=123)
 
 assembler = VectorAssembler(
     inputCols=feature_cols,
@@ -68,7 +74,7 @@ scaler = StandardScaler(
 
 kmeans = KMeans(
     k=4,
-    seed=42,
+    seed=123,
     featuresCol='scaled_features',
     predictionCol='cluster_label'
 )
@@ -77,10 +83,10 @@ pipeline = Pipeline(
     stages=[assembler, scaler, kmeans]
 )
 
-model = pipeline.fit(train_df)
+model = pipeline.fit(train_sample)
 
-train_results = model.transform(train_df)
-val_results = model.transform(val_df)
+train_results = model.transform(train_sample)
+val_results = model.transform(val_sample)
 
 print('Training clusters:')
 train_results.groupBy('cluster_label').count().show()
