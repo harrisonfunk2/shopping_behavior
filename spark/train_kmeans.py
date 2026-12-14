@@ -59,8 +59,8 @@ train_df = df.filter(F.col('data_split') == 'train')
 val_df = df.filter(F.col('data_split') == 'validation')
 
 # inital sample
-train_sample = train_df.sample(False, 0.01, seed=123)
-val_sample = val_df.sample(False, 0.01, seed=123)
+train_sample = train_df.sample(False, 0.01, seed=123).cache()
+val_sample = val_df.sample(False, 0.01, seed=123).cache()
 
 assembler = VectorAssembler(
     inputCols=feature_cols,
@@ -90,6 +90,7 @@ def eval_kmeans(k):
     val_results = model.transform(val_sample)
 
     print(f'K={k}')
+
     print('Training clusters:')
     train_results.groupBy('cluster_label').count().show()
 
@@ -116,10 +117,14 @@ def eval_kmeans(k):
 
     print(f'Validation silhouette score: {score:.4f}')
 
+    return score
+
 
 def main():
+    results = []
     for k in [3, 4, 5, 6]:
-        eval_kmeans(k)
+        result = eval_kmeans(k)
+        results.append((k, result))
 
 if __name__ == '__main__':
     main()
