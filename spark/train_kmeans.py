@@ -74,7 +74,7 @@ scaler = StandardScaler(
     withStd=True
 )
 
-def model(k):
+def eval_kmeans(k):
     kmeans = KMeans(
         featuresCol='scaled_features',
         predictionCol='cluster_label',
@@ -119,7 +119,7 @@ def model(k):
 
 def main():
     for k in [3, 4, 5, 6]:
-        model(k)
+        eval_kmeans(k)
 
 if __name__ == '__main__':
     main()
