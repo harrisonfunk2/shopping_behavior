@@ -2,6 +2,8 @@ from pyspark.sql import SparkSession, functions as F
 from pyspark.ml import Pipeline
 from pyspark.ml.feature import VectorAssembler, StandardScaler
 from pyspark.ml.clustering import KMeans
+from pyspark.ml.evaluation import ClusteringEvaluator
+
 
 PROJECT = 'shopping-behavior-514902'
 DATASET = 'shopping'
@@ -72,35 +74,54 @@ scaler = StandardScaler(
     withStd=True
 )
 
-kmeans = KMeans(
-    k=4,
-    seed=123,
-    featuresCol='scaled_features',
-    predictionCol='cluster_label'
-)
+def model(k):
+    kmeans = KMeans(
+        featuresCol='scaled_features',
+        predictionCol='cluster_label',
+        k=k,
+        seed=123
+    )
+    pipeline = Pipeline(
+        stages=[assembler, scaler, kmeans]
+    )
+    model = pipeline.fit(train_sample)
 
-pipeline = Pipeline(
-    stages=[assembler, scaler, kmeans]
-)
+    train_results = model.transform(train_sample)
+    val_results = model.transform(val_sample)
 
-model = pipeline.fit(train_sample)
+    print(f'K={k}')
+    print('Training clusters:')
+    train_results.groupBy('cluster_label').count().show()
 
-train_results = model.transform(train_sample)
-val_results = model.transform(val_sample)
+    print('Validation clusters:')
+    val_results.groupBy('cluster_label').count().show()
 
-print('Training clusters:')
-train_results.groupBy('cluster_label').count().show()
+    # cluster characteristics:
+    train_results.groupBy('cluster_label').agg(
+        F.count('*').alias('sessions'),
+        F.avg('total_clicks').alias('avg_clicks'),
+        F.avg('total_carts').alias('avg_carts'),
+        F.avg('unique_clicked_products').alias('avg_unique_clicked'),
+        F.avg('has_order').alias('order_session_rate')
+    ).orderBy('cluster_label').show()
 
-print('Validation clusters:')
-val_results.groupBy('cluster_label').count().show()
+    # silhouette score
+    evaluator = ClusteringEvaluator(
+        featuresCol='scaled_features',
+        predictionCol='cluster_label',
+        metricName='silhouette',
+        distanceMeasure='squaredEuclidean'
+    )
+    score = evaluator.evaluate(val_results)
 
-# cluster characteristics:
-val_results.groupBy('cluster_label').agg(
-    F.count('*').alias('sessions'),
-    F.avg('total_clicks').alias('avg_clicks'),
-    F.avg('total_carts').alias('avg_carts'),
-    F.avg('unique_clicked_products').alias('avg_unique_clicked'),
-    F.avg('has_order').alias('order_session_rate')
-).orderBy('cluster_label').show()
+    print(f'Validation silhouette score: {score:.4f}')
+
+
+def main():
+    for k in [3, 4, 5, 6]:
+        model(k)
+
+if __name__ == '__main__':
+    main()
 
 spark.stop()
