@@ -59,8 +59,8 @@ train_df = df.filter(F.col('data_split') == 'train')
 val_df = df.filter(F.col('data_split') == 'validation')
 
 # inital sample
-train_sample = train_df.sample(False, 0.01, seed=123).cache()
-val_sample = val_df.sample(False, 0.01, seed=123).cache()
+train_sample = train_df.sample(False, 0.01, seed=24).cache()
+val_sample = val_df.sample(False, 0.01, seed=24).cache()
 
 assembler = VectorAssembler(
     inputCols=feature_cols,
@@ -79,7 +79,7 @@ def eval_kmeans(k):
         featuresCol='scaled_features',
         predictionCol='cluster_label',
         k=k,
-        seed=123
+        seed=24
     )
     pipeline = Pipeline(
         stages=[assembler, scaler, kmeans]
@@ -98,7 +98,7 @@ def eval_kmeans(k):
     val_results.groupBy('cluster_label').count().show()
 
     # cluster characteristics:
-    train_results.groupBy('cluster_label').agg(
+    val_results.groupBy('cluster_label').agg(
         F.count('*').alias('sessions'),
         F.avg('total_clicks').alias('avg_clicks'),
         F.avg('total_carts').alias('avg_carts'),
