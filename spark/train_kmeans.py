@@ -59,8 +59,10 @@ train_df = df.filter(F.col('data_split') == 'train')
 val_df = df.filter(F.col('data_split') == 'validation')
 
 # inital sample
+'''
 train_sample = train_df.sample(False, 0.01, seed=24).cache()
 val_sample = val_df.sample(False, 0.01, seed=24).cache()
+'''
 
 assembler = VectorAssembler(
     inputCols=feature_cols,
@@ -84,10 +86,10 @@ def eval_kmeans(k):
     pipeline = Pipeline(
         stages=[assembler, scaler, kmeans]
     )
-    model = pipeline.fit(train_sample)
+    model = pipeline.fit(train_df)
 
-    train_results = model.transform(train_sample)
-    val_results = model.transform(val_sample)
+    train_results = model.transform(train_df)
+    val_results = model.transform(val_df)
 
     print(f'K={k}')
 
@@ -117,14 +119,40 @@ def eval_kmeans(k):
 
     print(f'Validation silhouette score: {score:.4f}')
 
-    return score
+    return score, model
 
 
 def main():
-    results = []
-    for k in [3, 4, 5, 6]:
-        result = eval_kmeans(k)
-        results.append((k, result))
+    k = 4
+    score, model = eval_kmeans(k)
+
+    print(f"K={k} silhouette score: {score:.4f}")
+
+    model_path = "gs://data-otto/models/kmeans_k4"
+    model.write().overwrite().save(model_path)
+
+    labels_df = (
+            model
+            .transform(df)
+            .select(
+                "session_id",
+                "data_split",
+                "cluster_label"
+            )
+        )
+
+    (
+        labels_df.write
+        .format("bigquery")
+        .option(
+            "table",
+            f"{PROJECT}.{DATASET}.session_cluster_labels"
+        )
+        .option("temporaryGcsBucket", "data-otto")
+        .mode("overwrite")
+        .save()
+    )
+    
 
 if __name__ == '__main__':
     main()
