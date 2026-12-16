@@ -16,11 +16,11 @@ spark = (
 first3_df = (
     spark.read
     .format('bigquery')
-    .load(f'{PROJECT}.{DATASET}.session_features_first3_v2')
+    .load(f'{PROJECT}.{DATASET}.session_features_first10_v2')
 )
 
 first3_df = first3_df.filter(
-    F.col('total_events') == 3
+    F.col('total_events') == 10
 )
 
 labels_df = (
@@ -50,8 +50,8 @@ rf_df = rf_df.dropna(
 train_df = rf_df.filter(F.col('data_split') == 'train')
 val_df = rf_df.filter(F.col('data_split') == 'validation')
 
-train_df = train_df.sample(False, 0.02, seed=123)
-val_df = val_df.sample(False, 0.02, seed=123)
+train_df = train_df.sample(False, 0.05, seed=123)
+val_df = val_df.sample(False, 0.05, seed=123)
 
 
 assembler = VectorAssembler(
