@@ -16,11 +16,11 @@ spark = (
 first3_df = (
     spark.read
     .format('bigquery')
-    .load(f'{PROJECT}.{DATASET}.session_features_first3_v2')
+    .load(f'{PROJECT}.{DATASET}.session_features_first5_v2')
 )
 
 first3_df = first3_df.filter(
-    F.col('total_events') == 3
+    F.col('total_events') == 5
 )
 
 labels_df = (
@@ -84,7 +84,7 @@ pipeline = Pipeline(
 
 model = pipeline.fit(train_df)
 
-# train_results = model.transform(train_df)
+train_results = model.transform(train_df)
 val_results = model.transform(val_df)
 
 
@@ -147,5 +147,135 @@ confusion_matrix = (
 confusion_matrix.show(truncate=False)
 
 
+# Hirearchical random forest
+
+# Browsing group: original clusters 0 -> 0 and 3 -> 1
+browse_train = (
+    train_df
+    .filter(F.col('cluster_label').isin(0, 3))
+    .withColumn(
+        'branch_label',
+        F.when(F.col('cluster_label') == 3, 1.0)
+         .otherwise(0.0)
+    )
+)
+
+# Purchasing group: original clusters 1 -> 0 and 2->1
+purchase_train = (
+    train_df
+    .filter(F.col('cluster_label').isin(1, 2))
+    .withColumn(
+        'branch_label',
+        F.when(F.col('cluster_label') == 2, 1.0)
+         .otherwise(0.0)
+    )
+)
+
+
+# Function to create specialized classifiers
+def create_branch_pipeline():
+    branch_rf = RandomForestClassifier(
+        featuresCol='features',
+        labelCol='branch_label',
+        predictionCol='branch_prediction',
+        probabilityCol='branch_probability',
+        rawPredictionCol='branch_raw',
+        numTrees=50,
+        maxDepth=8,
+        seed=123
+    )
+
+    return Pipeline(stages=[assembler, branch_rf])
+
+
+browse_model = create_branch_pipeline().fit(browse_train)
+purchase_model = create_branch_pipeline().fit(purchase_train)
+
+
+# predicted browsing oriented
+browse_val = val_results.filter(F.col('prediction') == 0)
+
+# predicted as purchase oriented
+purchase_val = val_results.filter(F.col('prediction') == 1)
+
+browse_results = browse_model.stages[-1].transform(browse_val)
+purchase_results = purchase_model.stages[-1].transform(purchase_val)
+
+
+# convert back to original kmeans clusters
+# Browsing branch: 0 -> 0, 1 -> 3
+browse_results = browse_results.withColumn(
+    'final_prediction',
+    F.when(
+        F.col('branch_prediction') == 0,
+        F.lit(0.0)
+    ).otherwise(F.lit(3.0))
+)
+
+# Purchasing branch: 0 -> 1, 1 -> 2
+purchase_results = purchase_results.withColumn(
+    'final_prediction',
+    F.when(
+        F.col('branch_prediction') == 0,
+        F.lit(1.0)
+    ).otherwise(F.lit(2.0))
+)
+
+# Combine predictions from both branches
+final_results = (
+    browse_results
+    .select('session_id', 'cluster_label', 'final_prediction')
+    .unionByName(
+        purchase_results.select(
+            'session_id',
+            'cluster_label',
+            'final_prediction'
+        )
+    )
+)
+
+
+final_evaluator = MulticlassClassificationEvaluator(
+    labelCol='cluster_label',
+    predictionCol='final_prediction'
+)
+
+accuracy = final_evaluator.evaluate(
+    final_results,
+    {final_evaluator.metricName: 'accuracy'}
+)
+
+f1_scores = []
+
+for cluster in range(4):
+    f1 = final_evaluator.evaluate(
+        final_results,
+        {
+            final_evaluator.metricName: 'fMeasureByLabel',
+            final_evaluator.metricLabel: float(cluster)
+        }
+    )
+
+    f1_scores.append(f1)
+    print(f'Cluster {cluster} F1: {f1:.4f}')
+
+macro_f1 = sum(f1_scores) / len(f1_scores)
+
+print('\nFinal Hierarchical Model:')
+print(f'Accuracy: {accuracy:.4f}')
+print(f'Macro F1: {macro_f1:.4f}')
+
+
+confusion = (
+    final_results
+    .groupBy('cluster_label')
+    .pivot('final_prediction', [0.0, 1.0, 2.0, 3.0])
+    .count()
+    .fillna(0)
+    .orderBy('cluster_label')
+)
+
+print('\nFinal Confusion Matrix:')
+confusion.show(truncate=False)
 
 spark.stop()
