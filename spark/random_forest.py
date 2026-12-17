@@ -16,11 +16,11 @@ spark = (
 first3_df = (
     spark.read
     .format('bigquery')
-    .load(f'{PROJECT}.{DATASET}.session_features_first10_v2')
+    .load(f'{PROJECT}.{DATASET}.session_features_first3_v2')
 )
 
 first3_df = first3_df.filter(
-    F.col('total_events') == 10
+    F.col('total_events') == 3
 )
 
 labels_df = (
@@ -30,6 +30,13 @@ labels_df = (
 )
 
 rf_df = first3_df.join(labels_df, on='session_id', how='inner')
+
+rf_df = rf_df.withColumn(
+    'broad_label',
+    F.when(
+        F.col('cluster_label').isin(1, 2), 1
+    ).otherwise(0)
+)
 
 feature_cols = [
     'total_clicks',
@@ -44,7 +51,7 @@ feature_cols = [
 ]
 
 rf_df = rf_df.dropna(
-    subset=feature_cols + ['cluster_label']
+    subset=feature_cols + ['cluster_label'] + ['broad_label']
 )
 
 train_df = rf_df.filter(F.col('data_split') == 'train')
@@ -61,7 +68,8 @@ assembler = VectorAssembler(
 
 rf = RandomForestClassifier(
     featuresCol='features',
-    labelCol='cluster_label',
+    # labelCol='cluster_label',
+    labelCol='broad_label',     # binary rf
     predictionCol='prediction',
     probabilityCol='probability',
     rawPredictionCol='rawPrediction',
@@ -81,7 +89,7 @@ val_results = model.transform(val_df)
 
 
 evaluator = MulticlassClassificationEvaluator(
-    labelCol='cluster_label',
+    labelCol='broad_label',  
     predictionCol='prediction'
 )
 
@@ -93,7 +101,7 @@ def evaluate_metric(metric_name, label=None):
 
     return evaluator.evaluate(val_results, params)
 
-
+'''
 accuracy = evaluate_metric('accuracy')
 weighted_f1 = evaluate_metric('f1')
 weighted_precision = evaluate_metric('weightedPrecision')
@@ -103,36 +111,37 @@ print(f'Accuracy:           {accuracy:.4f}')
 print(f'Weighted Precision: {weighted_precision:.4f}')
 print(f'Weighted Recall:    {weighted_recall:.4f}')
 print(f'Weighted F1:        {weighted_f1:.4f}')
+'''
 
-# Individual cluster F1 scores
-cluster_scores = []
+# Individual group metrics
+group_scores = []
 
-for cluster in range(4):
-    f1 = evaluate_metric(
-        'fMeasureByLabel',
-        label=cluster
+for group in range(2):
+    precision = evaluate_metric('precisionByLabel', group)
+    recall = evaluate_metric('recallByLabel', group)
+    f1 = evaluate_metric('fMeasureByLabel', group)
+
+    group_scores.append(f1)
+
+    print(
+        f'Group {group}: '
+        f'Precision={precision:.4f}, '
+        f'Recall={recall:.4f}, '
+        f'F1={f1:.4f}'
     )
 
-    cluster_scores.append(f1)
-
-    print(f'Cluster {cluster} F1: {f1:.4f}')
-
-# macro F1
-macro_f1 = sum(cluster_scores) / len(cluster_scores)
+macro_f1 = sum(group_scores) / len(group_scores)
 
 print(f'Macro F1: {macro_f1:.4f}')
 
 
-
-print('\nConfusion Matrix:')
-
 confusion_matrix = (
     val_results
-    .groupBy('cluster_label')
-    .pivot('prediction', [0.0, 1.0, 2.0, 3.0])
+    .groupBy('broad_label')
+    .pivot('prediction', [0.0, 1.0])
     .count()
     .fillna(0)
-    .orderBy('cluster_label')
+    .orderBy('broad_label')
 )
 
 confusion_matrix.show(truncate=False)
