@@ -89,11 +89,105 @@ val_df = rf_df.filter(
 )
 
 
-train_sample = train_df.sample(False, 0.05, seed=123)
-val_sample = val_df.sample(False, 0.05, seed=123)
+train_sample = train_df
+val_sample = val_df
 
 model = pipeline.fit(train_sample)
 val_results = model.transform(val_sample)
+
+
+# test different throsholds
+# --------------------------
+
+
+from pyspark.ml.functions import vector_to_array
+
+# probability of a future order
+scored_df = val_results.withColumn(
+    'purchase_probability',
+    vector_to_array('probability')[1]
+).cache()
+
+# different probability thresholds
+for threshold in [0.15, 0.20, 0.25, 0.30, 0.40, 0.50]:
+
+    predictions = scored_df.withColumn(
+        'predicted_order',
+        (F.col('purchase_probability') >= threshold).cast('int')
+    )
+
+    counts = predictions.agg(
+        F.sum(
+            ((F.col('future_order') == 1) &
+             (F.col('predicted_order') == 1)).cast('int')
+        ).alias('tp'),
+
+        F.sum(
+            ((F.col('future_order') == 0) &
+             (F.col('predicted_order') == 1)).cast('int')
+        ).alias('fp'),
+
+        F.sum(
+            ((F.col('future_order') == 1) &
+             (F.col('predicted_order') == 0)).cast('int')
+        ).alias('fn')
+    ).first()
+
+    tp, fp, fn = counts['tp'], counts['fp'], counts['fn']
+
+    precision = tp / (tp + fp) if tp + fp else 0
+    recall = tp / (tp + fn) if tp + fn else 0
+
+    f1 = (
+        2 * precision * recall / (precision + recall)
+        if precision + recall else 0
+    )
+
+    print(
+        f'Threshold={threshold:.2f} | '
+        f'Precision={precision:.4f} | '
+        f'Recall={recall:.4f} | '
+        f'F1={f1:.4f}'
+    )
+
+scored_df.unpersist()
+
+
+
+
+# Precision @ 20%
+# Find approximately the 80th percentile
+cutoff = scored_df.approxQuantile(
+    "purchase_probability",
+    [0.80],
+    0.001
+)[0]
+
+# Select the highest-scoring ~20% of sessions
+top_20 = scored_df.filter(
+    F.col("purchase_probability") >= cutoff
+)
+
+# Actual future-order rates
+overall_rate = scored_df.agg(
+    F.avg("future_order")
+).first()[0]
+
+top_20_rate = top_20.agg(
+    F.avg("future_order")
+).first()[0]
+
+# Calculate lift
+lift = top_20_rate / overall_rate
+
+print(f"Overall Purchase Rate: {overall_rate:.4f}")
+print(f"Top 20% Purchase Rate: {top_20_rate:.4f}")
+print(f"Lift@20%: {lift:.2f}x")
+print(f"Sessions Selected: {top_20.count()}")
+print(f"Total Sessions: {scored_df.count()}")
+
+
+# --------------------------------------
 
 
 binary_evaluator = BinaryClassificationEvaluator(
