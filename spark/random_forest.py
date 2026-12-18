@@ -16,11 +16,11 @@ spark = (
 first3_df = (
     spark.read
     .format('bigquery')
-    .load(f'{PROJECT}.{DATASET}.session_features_first5_v2')
+    .load(f'{PROJECT}.{DATASET}.session_features_first10_v2')
 )
 
 first3_df = first3_df.filter(
-    F.col('total_events') == 5
+    F.col('total_events') == 10
 )
 
 labels_df = (
@@ -101,18 +101,6 @@ def evaluate_metric(metric_name, label=None):
 
     return evaluator.evaluate(val_results, params)
 
-'''
-accuracy = evaluate_metric('accuracy')
-weighted_f1 = evaluate_metric('f1')
-weighted_precision = evaluate_metric('weightedPrecision')
-weighted_recall = evaluate_metric('weightedRecall')
-
-print(f'Accuracy:           {accuracy:.4f}')
-print(f'Weighted Precision: {weighted_precision:.4f}')
-print(f'Weighted Recall:    {weighted_recall:.4f}')
-print(f'Weighted F1:        {weighted_f1:.4f}')
-'''
-
 # Individual group metrics
 group_scores = []
 
@@ -145,6 +133,8 @@ confusion_matrix = (
 )
 
 confusion_matrix.show(truncate=False)
+
+
 
 
 # Hirearchical random forest
@@ -279,3 +269,21 @@ print('\nFinal Confusion Matrix:')
 confusion.show(truncate=False)
 
 spark.stop()
+
+
+'''
+Confusion Matrix Results from GCP first 10 events:
+
++-------------+---+----+----+-----+
+|cluster_label|0.0|1.0 |2.0 |3.0  |
++-------------+---+----+----+-----+
+|0            |202|11  |13  |951  |
+|1            |12 |5315|2058|4185 |
+|2            |17 |3388|3568|883  |
+|3            |99 |2317|680 |22911|
++-------------+---+----+----+-----+
+
+Final Hierarchical Model:
+Accuracy: 0.6865
+Macro F1: 0.5190
+'''
