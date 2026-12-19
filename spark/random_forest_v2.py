@@ -158,33 +158,33 @@ scored_df.unpersist()
 # Precision @ 20%
 # Find approximately the 80th percentile
 cutoff = scored_df.approxQuantile(
-    "purchase_probability",
+    'purchase_probability',
     [0.80],
     0.001
 )[0]
 
 # Select the highest-scoring ~20% of sessions
 top_20 = scored_df.filter(
-    F.col("purchase_probability") >= cutoff
+    F.col('purchase_probability') >= cutoff
 )
 
 # Actual future-order rates
 overall_rate = scored_df.agg(
-    F.avg("future_order")
+    F.avg('future_order')
 ).first()[0]
 
 top_20_rate = top_20.agg(
-    F.avg("future_order")
+    F.avg('future_order')
 ).first()[0]
 
 # Calculate lift
 lift = top_20_rate / overall_rate
 
-print(f"Overall Purchase Rate: {overall_rate:.4f}")
-print(f"Top 20% Purchase Rate: {top_20_rate:.4f}")
-print(f"Lift@20%: {lift:.2f}x")
-print(f"Sessions Selected: {top_20.count()}")
-print(f"Total Sessions: {scored_df.count()}")
+print(f'Overall Purchase Rate: {overall_rate:.4f}')
+print(f'Top 20% Purchase Rate: {top_20_rate:.4f}')
+print(f'Lift@20%: {lift:.2f}x')
+print(f'Sessions Selected: {top_20.count()}')
+print(f'Total Sessions: {scored_df.count()}')
 
 
 # --------------------------------------
@@ -243,5 +243,29 @@ print(f'F1:        {f1:.4f}')
     .show()
 )
 
+
+predictions_df = scored_df
+
+predictions_df = predictions_df.withColumn(
+    'predicted_order',
+    (F.col('purchase_probability') >= 0.25).cast('int')
+)
+
+predictions_df = predictions_df.select(
+    'session_id',
+    'future_order',
+    'purchase_probability',
+    'predicted_order'
+)
+
+(
+    predictions_df.write
+    .format('bigquery')
+    .option('writeMethod', 'direct')
+    .mode('overwrite')
+    .save(
+        f'{PROJECT}.{DATASET}.purchase_predictions_validation'
+    )
+)
 
 spark.stop()
