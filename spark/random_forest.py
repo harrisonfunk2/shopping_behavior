@@ -13,13 +13,13 @@ spark = (
     .getOrCreate()
 )
 
-first3_df = (
+first10_df = (
     spark.read
     .format('bigquery')
     .load(f'{PROJECT}.{DATASET}.session_features_first10_v2')
 )
 
-first3_df = first3_df.filter(
+first3_df = first10_df.filter(
     F.col('total_events') == 10
 )
 
